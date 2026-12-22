@@ -54,6 +54,9 @@
   /* guided instructions (how to play, spotlight, your turn) — instruction text in light gray */
   #demo { background:#fff; touch-action:manipulation; user-select:none; -webkit-user-select:none; overflow:hidden; }
   #dHead { position:absolute; left:0; right:0; top:0; text-align:center; color:#9a9a9a; padding:calc(6px + env(safe-area-inset-top)) 10px 0; z-index:8; pointer-events:none; }
+  #dH0 { font-weight:700; font-size:clamp(1.1rem, 2.8vw, 1.6rem); line-height:1.25; color:#8f8f8f; }
+  #dL1, #dL2 { transition:opacity .5s; }
+  #dL1.off, #dL2.off { opacity:0; }
   #dL1 { font-weight:700; font-size:clamp(1rem, 2.6vw, 1.45rem); line-height:1.25; }
   #dL2 { font-weight:600; font-size:clamp(.9rem, 2.1vw, 1.15rem); letter-spacing:.03em; line-height:1.3; margin-top:2px; }
   #dArena { position:absolute; border:2px dotted #c8c8c8; border-radius:8px; }
@@ -66,6 +69,7 @@
   .turnMsg { font-size:clamp(1.5rem, 4vw, 2.2rem); font-weight:700; color:#9a9a9a; margin:0 0 6px; }
   #pOpts { position:absolute; left:0; right:0; bottom:calc(6px + env(safe-area-inset-bottom)); display:none; gap:8px; justify-content:center; align-items:center; flex-wrap:wrap; z-index:8; }
   #pOpts button { padding:7px 14px; font-size:.95rem; }
+  @media (max-height:500px) { #dH0 { font-size:1rem; } #dL1 { font-size:.95rem; } #dL2 { font-size:.85rem; } }
   #rotate h1, #rotate p, #rotOverlay h1, #rotOverlay p, #between h1, #between p { color:#9a9a9a; }
   /* interactive how-to-play demo */
   .ilead1 { font-size:1.1rem; margin:4px 0 6px; }
@@ -239,14 +243,14 @@
 
 <!-- ============ GUIDED INSTRUCTIONS ============ -->
 <section id="demo" class="screen">
-  <div id="dHead"><div id="dL1"></div><div id="dL2"></div></div>
+  <div id="dHead"><div id="dH0">How to play</div><div id="dL1"></div><div id="dL2"></div></div>
   <div id="dArena"></div>
   <div id="dCursor"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M3 2 L3 19 L7.6 14.8 L10.8 22 L14 20.5 L10.9 13.5 L17 13.5 Z" fill="#333" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
   <div id="dCue"></div>
   <div id="dFoot"><button class="secondary" id="dAgain">Show again</button><button id="dNext">Next</button></div>
 </section>
 <section id="turn" class="screen">
-  <div class="bigmsg"><div class="box"><p class="turnMsg">Now it’s your turn to try</p><p class="note" style="color:#9a9a9a">The next circle will be highlighted to help you.</p></div></div>
+  <div class="bigmsg"><div class="box"><p class="turnMsg" id="turnTitle">Now it’s your turn to try</p><p class="note" id="turnSub" style="color:#9a9a9a">The next circle will be highlighted to help you.</p></div></div>
 </section>
 
 <!-- ============ BETWEEN TRIALS ============ -->
@@ -267,7 +271,7 @@
   <div id="arena">
   </div>
   <div id="cue"></div>
-  <div id="pOpts"><button class="secondary" id="pCont">Continue</button><button class="secondary" id="pReset">Reset</button><button id="pReady">Ready for test</button></div>
+  <div id="pOpts"></div>
 </section>
 
 <!-- ============ COUNTDOWN ============ -->
@@ -603,7 +607,7 @@ function placeArena() {
 }
 function updateHUD() {
   const t = state.trial; if (!t) return;
-  const label = t.phase === 'practice' ? 'Practice' : `Trial ${t.trial_number}/${state.settings.n_test}`;
+  const label = t.phase === 'tutorial' ? 'Try it' : (t.phase === 'practice' ? 'Practice' : `Trial ${t.trial_number}/${state.settings.n_test}`);
   hudEl.textContent = `${label} · ${t.nextIdx}/${t.n_items}`;
 }
 
@@ -837,11 +841,11 @@ function onPointerDown(e) {
     t.prevCorrectTs = evTs;
     t.nextIdx++; t.errorsOnTarget = 0;
     updateHUD();
-    if (t.guided) {          // practice: highlight the next item; after 6 correct taps offer Continue / Reset / Ready for test
+    if (t.guided) {          // "your turn" try: highlight the next item
       circleEls[targetIdx].classList.remove('next');
       if (t.nextIdx < t.n_items) circleEls[t.nextIdx].classList.add('next');
-      if (t.nextIdx === PRACTICE_OPTS_AFTER) showPracticeOpts(false);
     }
+    if ((t.guided || t.practiceMode) && t.nextIdx === PRACTICE_OPTS_AFTER && t.nextIdx < t.n_items) onSixCorrect(t);
     if (t.nextIdx >= t.n_items) { finishTrial(); return; }
     if (S.condition === 'Controlled') startCue(t.nextIdx, evTs);
   } else {
@@ -896,7 +900,7 @@ function finalizeRows(t) {
 
 function finishTrial() {
   const t = state.trial;
-  if (t.guided) { state.running = false; abortActiveCue('trial_end'); finalizeRows(t); showPracticeOpts(true); return; }
+  if (t.guided || t.practiceMode) { state.running = false; abortActiveCue('trial_end'); finalizeRows(t); afterAllItems(t); return; }
   state.running = false;
   abortActiveCue('trial_end');
   finalizeRows(t);
@@ -968,7 +972,7 @@ $('task').addEventListener('pointerdown', onPointerDown, { passive: false });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state.running && state.trial) state.trial.hiddenDuring = true; });
 let resizeTimer = null;
 window.addEventListener('resize', () => {
-  if ($('demo').classList.contains('active')) { demoPlace(); if (D.stage === 'how') {} }
+  if ($('demo').classList.contains('active')) demoPlace();
   if (!state.trial) { syncSettingsUI(); return; }
   if (state.running) state.trial.resized = true;
   if (state.settings && state.settings.require_landscape) {
@@ -1077,69 +1081,86 @@ function cursorTo(i, instant) {
   if (instant) { void c.offsetWidth; c.style.transition = ''; }
 }
 function demoTimer(tok) { return (ms, fn) => setTimeout(() => { if (tok === D.tok && $('demo').classList.contains('active')) fn(); }, ms); }
+// How to play (one screen): items + heading only; after 2 s the instruction and the sequence fade in; the arrow cursor
+// taps the first 6 items; then (cue condition) the spotlight is explained and shown once at its real duration.
 function showHow() {
   const tok = ++D.tok; D.stage = 'how';
+  const S = state.settings, q = demoTimer(tok), C = S.condition === 'Controlled', cue = $('dCue');
   show('demo'); demoBuild();
   $('dL1').textContent = 'Tap the numbers in order'; $('dL2').textContent = '1 \u2192 2 \u2192 3 \u2192 4 \u2192 5 \u2192 6 \u2192 7 \u2192 8 \u2192 9 \u2192 10 \u2026';
-  $('dCue').style.visibility = 'hidden'; $('dCursor').style.display = ''; $('dNext').style.visibility = 'hidden'; $('dAgain').style.display = 'none';
-  const q = demoTimer(tok);
-  (function loop(first) {
-    D.els.forEach(e => e.classList.remove('done'));
-    const start = D.L.pts[0], A = D.A;
-    $('dCursor').style.transition = 'none'; $('dCursor').style.left = (A.left + A.w * 0.5) + 'px'; $('dCursor').style.top = (A.top + A.h * 0.5) + 'px';
-    void $('dCursor').offsetWidth; $('dCursor').style.transition = '';
-    for (let k = 0; k < DEMO_STEPS; k++) {
-      q(500 + k * 1300, () => cursorTo(k));
-      q(500 + k * 1300 + 850, () => { $('dCursor').classList.add('press'); D.els[k].classList.add('done'); setTimeout(() => $('dCursor').classList.remove('press'), 140); });
-    }
-    const end = 500 + DEMO_STEPS * 1300;
-    if (first) q(end, () => { $('dNext').style.visibility = 'visible'; });
-    q(end + 1800, () => loop(false));
-  })(true);
+  $('dL1').classList.add('off'); $('dL2').classList.add('off');
+  cue.style.visibility = 'hidden'; $('dCursor').style.display = 'none'; $('dNext').style.visibility = 'hidden'; $('dAgain').style.display = 'none';
+  q(2000, () => { $('dL1').classList.remove('off'); $('dL2').classList.remove('off'); });
+  const A = D.A;
+  q(3200, () => { const c = $('dCursor'); c.style.transition = 'none'; c.style.left = (A.left + A.w * 0.5) + 'px'; c.style.top = (A.top + A.h * 0.5) + 'px'; c.style.display = ''; void c.offsetWidth; c.style.transition = ''; });
+  for (let k = 0; k < DEMO_STEPS; k++) {
+    q(3500 + k * 1300, () => cursorTo(k));
+    q(3500 + k * 1300 + 850, () => { $('dCursor').classList.add('press'); D.els[k].classList.add('done'); setTimeout(() => $('dCursor').classList.remove('press'), 140); });
+  }
+  let t = 3500 + DEMO_STEPS * 1300 + 700;
+  if (C) {
+    q(t, () => {
+      $('dCursor').style.display = 'none';
+      const p = dxy(DEMO_STEPS), R = S.cue_diameter_factor * D.d / 2;
+      cue.style.background = dimGradient(p.x, p.y, R, R * S.cue_feather, S.cue_dim_alpha);
+      $('dL1').textContent = 'A spotlight will briefly flash around the next item to help you find it.'; $('dL2').textContent = '';
+      cue.style.visibility = 'visible';
+    });
+    q(t + 4500, () => { cue.style.visibility = 'hidden'; });
+    q(t + 5200, () => { $('dL1').textContent = 'This is how the spotlight looks:'; });
+    q(t + 6600, () => { cue.style.visibility = 'visible'; setTimeout(() => { cue.style.visibility = 'hidden'; }, S.cue_duration_ms); });
+    t += 7800;
+  }
+  q(t, () => { $('dAgain').style.display = ''; $('dNext').style.visibility = 'visible'; });
 }
-function showSpot() {
-  const tok = ++D.tok; D.stage = 'spot';
-  const S = state.settings, q = demoTimer(tok);
-  $('dCursor').style.display = 'none'; $('dNext').style.visibility = 'hidden'; $('dAgain').style.display = 'none';
-  D.els.forEach((e, i) => e.classList.toggle('done', i < DEMO_STEPS));
-  const p = dxy(DEMO_STEPS), R = S.cue_diameter_factor * D.d / 2, cue = $('dCue');
-  cue.style.background = dimGradient(p.x, p.y, R, R * S.cue_feather, S.cue_dim_alpha);
-  $('dL1').textContent = 'A spotlight helps you find the next item'; $('dL2').textContent = '';
-  q(400, () => { cue.style.visibility = 'visible'; });
-  q(4900, () => { cue.style.visibility = 'hidden'; });
-  q(5600, () => { $('dL1').textContent = 'This is how it looks:'; });
-  q(7000, () => { cue.style.visibility = 'visible'; setTimeout(() => { cue.style.visibility = 'hidden'; }, S.cue_duration_ms); });
-  q(8200, () => { $('dAgain').style.display = ''; $('dNext').style.visibility = 'visible'; });
+$('dNext').addEventListener('click', () => goTry());
+$('dAgain').addEventListener('click', () => showHow());
+// Bottom option bar inside the task screen (does not block tapping the circles).
+function setOpts(list) {
+  const box = $('pOpts'); box.innerHTML = '';
+  for (const o of list) {
+    const b = document.createElement('button'); b.textContent = o.label; if (!o.primary) b.className = 'secondary';
+    b.addEventListener('pointerdown', e => e.stopPropagation()); b.addEventListener('click', o.fn); box.appendChild(b);
+  }
+  box.style.display = list.length ? 'flex' : 'none';
 }
-$('dNext').addEventListener('click', () => {
-  if (D.stage === 'how' && state.settings.condition === 'Controlled') showSpot(); else goTurn();
-});
-$('dAgain').addEventListener('click', () => showSpot());
-function goTurn() {
-  ++D.tok; D.stage = 'turn'; $('dCue').style.visibility = 'hidden';
-  if (!state.sessionStartIso) beginSession();
-  show('turn');
-  setTimeout(() => startPractice(), 2200);
-}
-function startPractice() {
-  state.practiceRound = (state.practiceRound || 0) + 1;
-  gateThen(w => startTrial({ phase: 'practice', trial_number: state.practiceRound, n_items: N_ALL, guided: true, _rotationWaitMs: w }));
-}
-function showPracticeOpts(finished) {
-  $('pCont').style.display = finished ? 'none' : '';
-  $('pOpts').style.display = 'flex';
-}
-function endPractice(reason) {
+function stopTrial(reason) {
   const t = state.trial;
-  if (t && t.guided && state.running) { state.running = false; abortActiveCue(reason); finalizeRows(t); }
-  $('pOpts').style.display = 'none';
-  circleEls.forEach(e => e.remove()); circleEls = []; state.trial = null;
+  if (t && state.running) { state.running = false; abortActiveCue(reason); finalizeRows(t); }
+  setOpts([]); circleEls.forEach(e => e.remove()); circleEls = []; state.trial = null;
 }
-['pCont', 'pReset', 'pReady'].forEach(id => $(id).addEventListener('pointerdown', e => e.stopPropagation()));
-// Continue keeps practising (Reset and Ready for test stay available at the bottom)
-$('pCont').addEventListener('click', () => { $('pCont').style.display = 'none'; });
-$('pReset').addEventListener('click', () => { endPractice('practice_reset'); startPractice(); });
-$('pReady').addEventListener('click', () => { endPractice('practice_end'); state.planIdx = 0; gateThenStart(state.plan[0]); });
+function interstitial(title, sub, then) {
+  $('turnTitle').textContent = title; $('turnSub').textContent = sub; show('turn');
+  setTimeout(then, 2400);
+}
+// "Your turn": new layout, spotlight from item 1 (cue condition) and the next item highlighted.
+function goTry() {
+  ++D.tok; D.stage = 'try'; $('dCue').style.visibility = 'hidden';
+  if (!state.sessionStartIso) beginSession();
+  state.tryRound = (state.tryRound || 0) + 1;
+  interstitial('Now it\u2019s your turn to try', 'The next circle will be highlighted to help you.',
+    () => gateThen(w => startTrial({ phase: 'tutorial', trial_number: state.tryRound, n_items: N_ALL, guided: true, _rotationWaitMs: w })));
+}
+// Practice: same as the test (spotlight in the cue condition) but no highlighting.
+function goPractice() {
+  stopTrial('tutorial_end');
+  state.practiceRound = (state.practiceRound || 0) + 1;
+  interstitial('Practice round', 'No highlights this time. Tap in order as quickly and accurately as you can.',
+    () => gateThen(w => startTrial({ phase: 'practice', trial_number: state.practiceRound, n_items: N_ALL, practiceMode: true, _rotationWaitMs: w })));
+}
+function goTest() { stopTrial('practice_end'); state.planIdx = 0; gateThenStart(state.plan[0]); }
+function onSixCorrect(t) {
+  if (t.guided) setOpts([{ label: 'I understand', primary: true, fn: () => goPractice() }, { label: 'Keep going to the end', fn: () => setOpts([]) }]);
+  else setOpts([{ label: 'Ready for the actual test', primary: true, fn: () => goTest() }]);
+}
+function afterAllItems(t) {
+  if (t.guided) { setTimeout(goPractice, 500); return; }
+  setOpts([{ label: 'Start the practice over', fn: () => { stopTrial('practice_restart'); goPracticeAgain(); } }, { label: 'Ready for the actual test', primary: true, fn: () => goTest() }]);
+}
+function goPracticeAgain() {
+  state.practiceRound++;
+  gateThen(w => startTrial({ phase: 'practice', trial_number: state.practiceRound, n_items: N_ALL, practiceMode: true, _rotationWaitMs: w }));
+}
 $('exitBtn').addEventListener('click', () => { endSession(); });
 $('exitBtn').addEventListener('pointerdown', e => e.stopPropagation());
 
