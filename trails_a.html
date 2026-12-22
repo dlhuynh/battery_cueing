@@ -61,7 +61,8 @@
   #dL2 { font-weight:600; font-size:clamp(1.05rem, 2.5vw, 1.45rem); letter-spacing:.03em; line-height:1.3; margin-top:2px; }
   #dTip { position:fixed; z-index:9; display:none; max-width:min(340px, 40vw); font-weight:700; font-size:clamp(1.15rem, 2.7vw, 1.6rem); line-height:1.3; color:#555; background:#fff; border:2px solid #d6d6d6; border-radius:12px; padding:12px 16px; box-shadow:0 4px 16px rgba(0,0,0,.12); pointer-events:none; }
   .bigBtn { font-size:clamp(1.15rem, 2.7vw, 1.45rem) !important; font-weight:700; padding:14px 30px !important; border-radius:14px; border-width:2px; min-width:min(240px, 42vw); box-shadow:0 4px 14px rgba(0,0,0,.18); }
-  #dArena { position:absolute; border:2px dotted #c8c8c8; border-radius:8px; }
+  #dArena { position:absolute; }
+  #dMid { position:absolute; inset:0; z-index:10; background:#fff; display:none; align-items:center; justify-content:center; text-align:center; padding:20px; font-weight:700; font-size:clamp(1.6rem, 4.2vw, 2.6rem); color:#8f8f8f; }
   #dCursor { position:absolute; left:0; top:0; z-index:9; pointer-events:none; transition:left .7s ease-in-out, top .7s ease-in-out, transform .12s; transform-origin:12% 8%; }
   #dCursor.press { transform:scale(.8); }
   #dCue { position:fixed; inset:0; pointer-events:none; visibility:hidden; z-index:6; }
@@ -244,11 +245,12 @@
 
 <!-- ============ GUIDED INSTRUCTIONS ============ -->
 <section id="demo" class="screen">
-  <div id="dHead"><div id="dH0">How to play</div><div id="dL1"></div><div id="dL2"></div></div>
+  <div id="dHead"><div id="dH0" style="display:none">How to play</div><div id="dL1"></div><div id="dL2"></div></div>
   <div id="dArena"></div>
   <div id="dCursor"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M3 2 L3 19 L7.6 14.8 L10.8 22 L14 20.5 L10.9 13.5 L17 13.5 Z" fill="#333" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
   <div id="dCue"></div>
   <div id="dTip"></div>
+  <div id="dMid">This is how it looks</div>
   <div id="dFoot"><button class="secondary bigBtn" id="dAgain">Repeat instruction</button><button class="bigBtn" id="dNext">Start practice</button></div>
 </section>
 <section id="turn" class="screen">
@@ -1107,7 +1109,7 @@ function showHow() {
   $('dL1').textContent = 'Tap the numbers in order'; $('dL2').textContent = '1 \u2192 2 \u2192 3 \u2192 4 \u2192 5 \u2192 6 \u2192 7 \u2192 8 \u2192 9 \u2192 10 \u2026';
   $('dL1').classList.add('off'); $('dL2').classList.add('off');
   show('demo'); demoBuild();
-  cue.style.visibility = 'hidden'; tip.style.display = 'none'; $('dCursor').style.display = 'none';
+  cue.style.visibility = 'hidden'; tip.style.display = 'none'; $('dCursor').style.display = 'none'; $('dMid').style.display = 'none';
   $('dNext').style.visibility = 'hidden'; $('dAgain').style.visibility = 'hidden';
   const R = () => S.cue_diameter_factor * D.d / 2;
   const spot = i => { const p = dxy(i), r = R(); cue.style.background = dimGradient(p.x, p.y, r, r * S.cue_feather, S.cue_dim_alpha); };
@@ -1118,8 +1120,10 @@ function showHow() {
     q(t + 5000, () => { cue.style.visibility = 'hidden'; tip.style.display = 'none'; });
     t += 5600;
   }
+  q(t, () => { $('dMid').style.display = 'flex'; });     // separate centered screen
+  t += 2200;
   q(t, () => {
-    $('dL1').textContent = 'This is how it looks:';
+    $('dMid').style.display = 'none';
     const c = $('dCursor'), A = D.A; c.style.transition = 'none'; c.style.left = (A.left + A.w * 0.5) + 'px'; c.style.top = (A.top + A.h + 4) + 'px'; c.style.display = ''; void c.offsetWidth; c.style.transition = '';
   });
   t += 900;
@@ -1132,7 +1136,7 @@ function showHow() {
   t += DEMO_STEPS * 1700 + 300;
   q(t, () => { $('dAgain').style.visibility = 'visible'; $('dNext').style.visibility = 'visible'; });
 }
-$('dNext').addEventListener('click', () => { ++D.tok; $('dCue').style.visibility = 'hidden'; $('dTip').style.display = 'none'; goPractice(); });
+$('dNext').addEventListener('click', () => { ++D.tok; $('dCue').style.visibility = 'hidden'; $('dTip').style.display = 'none'; $('dMid').style.display = 'none'; goPractice(); });
 $('dAgain').addEventListener('click', () => showHow());
 // Centered option overlay inside the task screen.
 function setOpts(list) {
